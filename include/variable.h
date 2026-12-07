@@ -4,8 +4,9 @@
 
 #include "value.h"
 
-#define MAX_VARS 512
-#define MAX_NAME 128
+#define MAX_VARS  512
+#define MAX_NAME  128
+#define HASH_SIZE 1024          // power of two
 
 typedef struct {
     char name[MAX_NAME];
@@ -13,12 +14,10 @@ typedef struct {
     int used;
 } VarEntry;
 
-extern VarEntry vars[MAX_VARS];   // keep it global for now
-// (later we can hide it and only expose functions)
+extern VarEntry vars[MAX_VARS];
 
 VarEntry* find_var(const char* name);
 VarEntry* create_var(const char* name);
-
-void free_all_variables(void);    // for cleanup at exit, optional but nice
+void free_all_variables(void);
 
 #endif /* CYNEX_VARIABLE_H */
