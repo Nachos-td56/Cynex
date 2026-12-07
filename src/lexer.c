@@ -20,14 +20,16 @@ void skip_ws(Lexer* lx) {
 }
 
 void lexer_next(Lexer* lx) {
-    skip_ws(lx);
+    for (;;) {
+        skip_ws(lx);
 
-    // Skip line comments
-    if (lx->src[lx->pos] == '-' && lx->src[lx->pos + 1] == '-') {
-        while (lx->src[lx->pos] && lx->src[lx->pos] != '\n') {
-            lx->pos++;
+        // skip line comments (no recursion)
+        if (lx->src[lx->pos] == '-' && lx->src[lx->pos + 1] == '-') {
+            while (lx->src[lx->pos] && lx->src[lx->pos] != '\n')
+                lx->pos++;
+            continue;
         }
-        lexer_next(lx);          // just call it. Also recurse to get next real token
+        break;
     }
 
     char c = lx->src[lx->pos];
@@ -38,13 +40,11 @@ void lexer_next(Lexer* lx) {
         return;
     }
 
-    // Identifiers (and keywords like true/false/print/if/then/end/local/string/int) why did i type all this
     if (isident_start((unsigned char)c)) {
         size_t i = 0;
         while (lx->src[lx->pos] && isident_body((unsigned char)lx->src[lx->pos])) {
-            if (i + 1 < sizeof(lx->cur.text)) {
+            if (i + 1 < sizeof(lx->cur.text))
                 lx->cur.text[i++] = lx->src[lx->pos];
-            }
             lx->pos++;
         }
         lx->cur.text[i] = '\0';
@@ -52,14 +52,12 @@ void lexer_next(Lexer* lx) {
         return;
     }
 
-    // Numbers (including optional leading + or -)
     if (isdigit((unsigned char)c) ||
         ((c == '+' || c == '-') && isdigit((unsigned char)lx->src[lx->pos + 1]))) {
         size_t start = lx->pos;
         if (c == '+' || c == '-') lx->pos++;
-        while (isdigit((unsigned char)lx->src[lx->pos]) || lx->src[lx->pos] == '.') {
+        while (isdigit((unsigned char)lx->src[lx->pos]) || lx->src[lx->pos] == '.')
             lx->pos++;
-        }
         size_t len = lx->pos - start;
         if (len >= sizeof(lx->cur.text)) len = sizeof(lx->cur.text) - 1;
         memcpy(lx->cur.text, lx->src + start, len);
@@ -69,10 +67,9 @@ void lexer_next(Lexer* lx) {
         return;
     }
 
-    // String literals "..."
     if (c == '"') {
         size_t i = 0;
-        lx->pos++;  // skip opening "
+        lx->pos++;
         while (lx->src[lx->pos] && lx->src[lx->pos] != '"' && i + 1 < sizeof(lx->cur.text)) {
             if (lx->src[lx->pos] == '\\') {
                 lx->pos++;
@@ -88,12 +85,11 @@ void lexer_next(Lexer* lx) {
             }
         }
         lx->cur.text[i] = '\0';
-        if (lx->src[lx->pos] == '"') lx->pos++;  // skip closing "
+        if (lx->src[lx->pos] == '"') lx->pos++;
         lx->cur.type = T_STRING;
         return;
     }
 
-    // Single-character tokens + ..
     lx->pos++;
     switch (c) {
     case '+': lx->cur.type = T_PLUS;   strcpy(lx->cur.text, "+"); break;
