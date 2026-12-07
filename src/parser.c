@@ -7,7 +7,6 @@
 #include "value.h"
 #include "platform.h"
 
-// helpers
 void parser_init(Parser* p, const char* s) {
     p->lx.src = s;
     p->lx.pos = 0;
@@ -38,22 +37,21 @@ static int var_index(const char* name) {
     return (int)(v - vars);
 }
 
-// expr compilers
 static void compile_expr(Parser* p, BytecodeChunk* c);
 
 static void compile_primary(Parser* p, BytecodeChunk* c) {
     if (p->lx.cur.type == T_NUMBER) {
-        uint8_t idx = chunk_add_const(c, make_number(p->lx.cur.number));
+        uint16_t idx = chunk_add_const(c, make_number(p->lx.cur.number));
         chunk_write(c, OP_LOAD_CONST);
-        chunk_write(c, idx);
+        chunk_write_u16(c, idx);
         lexer_next(&p->lx);
         return;
     }
 
     if (p->lx.cur.type == T_STRING) {
-        uint8_t idx = chunk_add_const(c, make_string(p->lx.cur.text));
+        uint16_t idx = chunk_add_const(c, make_string(p->lx.cur.text));
         chunk_write(c, OP_LOAD_CONST);
-        chunk_write(c, idx);
+        chunk_write_u16(c, idx);
         lexer_next(&p->lx);
         return;
     }
@@ -65,19 +63,18 @@ static void compile_primary(Parser* p, BytecodeChunk* c) {
         lexer_next(&p->lx);
 
         if (strcmp(name, "true") == 0) {
-            uint8_t idx = chunk_add_const(c, make_number(1));
+            uint16_t idx = chunk_add_const(c, make_number(1));
             chunk_write(c, OP_LOAD_CONST);
-            chunk_write(c, idx);
+            chunk_write_u16(c, idx);
             return;
         }
         if (strcmp(name, "false") == 0) {
-            uint8_t idx = chunk_add_const(c, make_number(0));
+            uint16_t idx = chunk_add_const(c, make_number(0));
             chunk_write(c, OP_LOAD_CONST);
-            chunk_write(c, idx);
+            chunk_write_u16(c, idx);
             return;
         }
 
-        // print works both as statement and as expression
         if (strcmp(name, "print") == 0) {
             if (!accept(p, T_LPAREN)) {
                 fprintf(stderr, "Parse error: expected '(' after print\n");
@@ -92,24 +89,22 @@ static void compile_primary(Parser* p, BytecodeChunk* c) {
             }
             expect(p, T_RPAREN, "expected ')' after print args");
 
-            // leave a dummy empty string so the expression still has a value
-            uint8_t empty = chunk_add_const(c, make_string(""));
+            uint16_t empty = chunk_add_const(c, make_string(""));
             chunk_write(c, OP_LOAD_CONST);
-            chunk_write(c, empty);
+            chunk_write_u16(c, empty);
             return;
         }
 
-        // normal variable
         int idx = var_index(name);
         if (idx < 0) {
             fprintf(stderr, "Undefined variable: %s\n", name);
-            uint8_t z = chunk_add_const(c, make_number(0));
+            uint16_t z = chunk_add_const(c, make_number(0));
             chunk_write(c, OP_LOAD_CONST);
-            chunk_write(c, z);
+            chunk_write_u16(c, z);
             return;
         }
         chunk_write(c, OP_LOAD_VAR);
-        chunk_write(c, (uint8_t)idx);
+        chunk_write_u16(c, (uint16_t)idx);
         return;
     }
 
@@ -121,9 +116,9 @@ static void compile_primary(Parser* p, BytecodeChunk* c) {
 
     fprintf(stderr, "Unexpected token: %s\n", p->lx.cur.text);
     lexer_next(&p->lx);
-    uint8_t z = chunk_add_const(c, make_number(0));
+    uint16_t z = chunk_add_const(c, make_number(0));
     chunk_write(c, OP_LOAD_CONST);
-    chunk_write(c, z);
+    chunk_write_u16(c, z);
 }
 
 static void compile_factor(Parser* p, BytecodeChunk* c) {
@@ -168,11 +163,9 @@ static void compile_expr(Parser* p, BytecodeChunk* c) {
     }
 }
 
-// statement compiler
 static void compile_statement(Parser* p, BytecodeChunk* c) {
     if (p->lx.cur.type == T_EOF) return;
 
-    // if still stubbed
     if (p->lx.cur.type == T_IDENT &&
         (strcmp(p->lx.cur.text, "if") == 0 || strcmp(p->lx.cur.text, "while") == 0)) {
         fprintf(stderr, "Control flow (if) not yet compiled to bytecode\n");
@@ -186,7 +179,6 @@ static void compile_statement(Parser* p, BytecodeChunk* c) {
         return;
     }
 
-    // print(...)
     if (p->lx.cur.type == T_IDENT && strcmp(p->lx.cur.text, "print") == 0) {
         lexer_next(&p->lx);
         if (!accept(p, T_LPAREN)) {
@@ -204,20 +196,16 @@ static void compile_statement(Parser* p, BytecodeChunk* c) {
         return;
     }
 
-    // debug_savecynbtofile( expr )
     if (p->lx.cur.type == T_IDENT && strcmp(p->lx.cur.text, "debug_savecynbtofile") == 0) {
         lexer_next(&p->lx);
-
         if (!accept(p, T_LPAREN)) {
             fprintf(stderr, "Parse error: expected '(' after debug_savecynbtofile\n");
             return;
         }
-
         BytecodeChunk tmp;
         chunk_init(&tmp);
         compile_expr(p, &tmp);
         chunk_write(&tmp, OP_HALT);
-
         expect(p, T_RPAREN, "expected ')' after debug_savecynbtofile arg");
 
         const char* filename = "debug_out.cynb";
@@ -228,12 +216,44 @@ static void compile_statement(Parser* p, BytecodeChunk* c) {
         else {
             fprintf(stderr, "[debug] failed to write %s\n", filename);
         }
-
         chunk_free(&tmp);
         return;
     }
 
-    // declarations...yay!!
+    // debug_loadcynbfromfile( "filename.cynb" )
+    if (p->lx.cur.type == T_IDENT && strcmp(p->lx.cur.text, "debug_loadcynbfromfile") == 0) {
+        lexer_next(&p->lx);
+
+        if (!accept(p, T_LPAREN)) {
+            fprintf(stderr, "Parse error: expected '(' after debug_loadcynbfromfile\n");
+            return;
+        }
+
+        if (p->lx.cur.type != T_STRING) {
+            fprintf(stderr, "Parse error: expected string filename\n");
+            return;
+        }
+
+        char filename[256];
+        strncpy(filename, p->lx.cur.text, sizeof(filename) - 1);
+        filename[sizeof(filename) - 1] = '\0';
+        lexer_next(&p->lx);
+
+        expect(p, T_RPAREN, "expected ')' after debug_loadcynbfromfile arg");
+
+        BytecodeChunk chunk;
+        if (load_cynb(filename, &chunk)) {
+            printf("[debug] loaded %s  (%u bytes code, %u constants)\n",
+                filename, chunk.code_size, chunk.const_count);
+            run_cynb(&chunk);
+            free_cynb(&chunk);
+        }
+        else {
+            fprintf(stderr, "[debug] failed to load %s\n", filename);
+        }
+        return;
+    }
+
     if (p->lx.cur.type == T_IDENT &&
         (strcmp(p->lx.cur.text, "local") == 0 ||
             strcmp(p->lx.cur.text, "int") == 0 ||
@@ -262,21 +282,20 @@ static void compile_statement(Parser* p, BytecodeChunk* c) {
             compile_expr(p, c);
         }
         else if (strcmp(decl_kw, "string") == 0) {
-            uint8_t ci = chunk_add_const(c, make_string(""));
+            uint16_t ci = chunk_add_const(c, make_string(""));
             chunk_write(c, OP_LOAD_CONST);
-            chunk_write(c, ci);
+            chunk_write_u16(c, ci);
         }
         else {
-            uint8_t ci = chunk_add_const(c, make_number(0));
+            uint16_t ci = chunk_add_const(c, make_number(0));
             chunk_write(c, OP_LOAD_CONST);
-            chunk_write(c, ci);
+            chunk_write_u16(c, ci);
         }
         chunk_write(c, OP_STORE_VAR);
-        chunk_write(c, (uint8_t)idx);
+        chunk_write_u16(c, (uint16_t)idx);
         return;
     }
 
-    // assignment
     if (p->lx.cur.type == T_IDENT) {
         char name[MAX_NAME];
         strncpy(name, p->lx.cur.text, MAX_NAME - 1);
@@ -300,7 +319,7 @@ static void compile_statement(Parser* p, BytecodeChunk* c) {
 
             compile_expr(p, c);
             chunk_write(c, OP_STORE_VAR);
-            chunk_write(c, (uint8_t)idx);
+            chunk_write_u16(c, (uint16_t)idx);
             return;
         }
 
@@ -308,12 +327,11 @@ static void compile_statement(Parser* p, BytecodeChunk* c) {
         p->lx.cur = saved;
     }
 
-    // if its a bare expr, auto print
+    // if bare expression auto print, might be changed
     compile_expr(p, c);
     chunk_write(c, OP_PRINT);
 }
 
-// public entry
 int compile(Parser* p, BytecodeChunk* out) {
     chunk_init(out);
     compile_statement(p, out);
