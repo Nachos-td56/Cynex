@@ -6,7 +6,7 @@
 #include "value.h"
 
 #define CYN_MAGIC   "CYNB"
-#define CYN_VERSION 0x03
+#define CYN_VERSION 0x04        // bumped for u16 indices
 
 typedef enum {
     OP_LOAD_CONST = 0xA7,
@@ -24,18 +24,19 @@ typedef enum {
 
 typedef struct {
     uint8_t* code;
-    uint32_t  code_size;
-    uint32_t  code_cap;
+    uint32_t code_size;
+    uint32_t code_cap;
 
     Value* constants;
-    uint32_t  const_count;
-    uint32_t  const_cap;
+    uint32_t const_count;
+    uint32_t const_cap;
 } BytecodeChunk;
 
 void     chunk_init(BytecodeChunk* chunk);
 void     chunk_free(BytecodeChunk* chunk);
 void     chunk_write(BytecodeChunk* chunk, uint8_t byte);
-uint8_t  chunk_add_const(BytecodeChunk* chunk, Value v);
+void     chunk_write_u16(BytecodeChunk* chunk, uint16_t val);
+uint16_t chunk_add_const(BytecodeChunk* chunk, Value v);
 
 int      load_cynb(const char* filename, BytecodeChunk* chunk);
 int      save_cynb(const char* filename, const BytecodeChunk* chunk);
